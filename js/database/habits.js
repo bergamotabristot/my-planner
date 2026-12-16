@@ -2,6 +2,14 @@
 // User-scoped repository for Habits and Sleep tracking
 
 import { getUserItem, setUserItem } from './database.js';
+import {
+    getUserSyncMeta,
+    recordHabitsSeeded,
+    recordHabitMetaSave,
+    recordHabitDelete,
+    recordHabitDayChange,
+    recordSleepWeekChange
+} from './syncMeta.js';
 
 const HABITS_COLLECTION = 'habits_data';
 const SLEEP_COLLECTION = 'sleep_data';
@@ -18,9 +26,11 @@ function getDefaultHabits() {
 
 export function getHabits() {
     const raw = getUserItem(HABITS_COLLECTION, null);
-    if (!raw || !Array.isArray(raw) || raw.length === 0) {
+    const meta = getUserSyncMeta();
+    if (!raw || !Array.isArray(raw) || (raw.length === 0 && !meta?.habitsInitialized)) {
         const initial = getDefaultHabits();
         setUserItem(HABITS_COLLECTION, initial);
+        recordHabitsSeeded(initial.map(h => h.id));
         return initial;
     }
     // Normalize structure
@@ -48,6 +58,7 @@ export function addHabit(name = '', skipDays = []) {
     };
     habits.push(newHabit);
     saveHabits(habits);
+    recordHabitMetaSave(newHabit.id);
     return newHabit;
 }
 
@@ -58,6 +69,7 @@ export function updateHabit(habitId, updates) {
         if (updates.name !== undefined) habit.name = updates.name.trim();
         if (updates.skipDays !== undefined) habit.skipDays = updates.skipDays;
         saveHabits(habits);
+        recordHabitMetaSave(habitId);
     }
     return habit;
 }
@@ -66,6 +78,7 @@ export function deleteHabit(habitId) {
     let habits = getHabits();
     habits = habits.filter(h => h.id !== habitId);
     saveHabits(habits);
+    recordHabitDelete(habitId);
     return habits;
 }
 
@@ -92,6 +105,7 @@ export function setHabitDayStatus(habitId, year, month, day, status) {
     }
 
     saveHabits(habits);
+    recordHabitDayChange(habitId, year, month, day);
     return habit;
 }
 
@@ -124,6 +138,8 @@ export function getSleepDataForWeek(weekKey) {
 
 export function saveSleepDataForWeek(weekKey, weekData) {
     const all = getAllSleepData();
+    const prevWeek = Array.isArray(all[weekKey]) ? all[weekKey] : getDefaultWeekSleep();
     all[weekKey] = weekData;
     setUserItem(SLEEP_COLLECTION, all);
+    recordSleepWeekChange(weekKey, prevWeek, weekData);
 }

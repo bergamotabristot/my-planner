@@ -2,6 +2,7 @@
 // User-scoped repository for Journal entries
 
 import { getUserItem, setUserItem } from './database.js';
+import { recordJournalSave } from './syncMeta.js';
 
 const JOURNAL_COLLECTION = 'journal_entries';
 
@@ -22,6 +23,7 @@ export function saveJournalEntry(dateKey, content) {
         all[dateKey] = content;
     }
     setUserItem(JOURNAL_COLLECTION, all);
+    recordJournalSave(dateKey);
 }
 
 export function hasJournalEntry(dateKey) {

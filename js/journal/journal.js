@@ -2,7 +2,7 @@
 // Fixed & Modular Journal View with debounced user-scoped persistence and DST-safe navigation
 
 import { getJournalEntry, saveJournalEntry } from '../database/journal.js';
-import { subscribeUserChange } from '../database/database.js';
+import { subscribeUserChange, subscribeDataSync } from '../database/database.js';
 import { formatDateKey, getCalendarDayDiff, MONTH_NAMES_SHORT } from '../utils/dates.js';
 import { debounce } from '../utils/helpers.js';
 import { openGlobalMenu } from '../settings/settings.js';
@@ -38,11 +38,14 @@ export function scrollToToday(smooth = true) {
     }
 }
 
-// Reload all rendered day textareas when active user switches
-export function reloadJournalContent() {
+// Reload all rendered day textareas when active user switches or remote sync updates data
+export function reloadJournalContent(skipFocused = false) {
     allDayBlocks.forEach((dayWrapper) => {
         const textarea = dayWrapper.querySelector('.journal-input');
         if (textarea && textarea.dataset.date) {
+            if (skipFocused && document.activeElement === textarea) {
+                return;
+            }
             textarea.value = getJournalEntry(textarea.dataset.date);
         }
     });
@@ -269,10 +272,13 @@ export function initJournal() {
         }
     });
 
-    // Subscribe to multi-user profile switch
+    // Subscribe to multi-user profile switch & background cloud sync
     if (!isInitialized) {
         subscribeUserChange(() => {
-            reloadJournalContent();
+            reloadJournalContent(false);
+        });
+        subscribeDataSync(() => {
+            reloadJournalContent(true);
         });
         isInitialized = true;
     }

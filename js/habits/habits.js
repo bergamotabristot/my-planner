@@ -12,7 +12,7 @@ import {
     getSleepDataForWeek, 
     saveSleepDataForWeek 
 } from '../database/habits.js';
-import { subscribeUserChange } from '../database/database.js';
+import { subscribeUserChange, subscribeDataSync } from '../database/database.js';
 import { openGlobalMenu } from '../settings/settings.js';
 import { 
     getStartOfWeek, 
@@ -113,6 +113,11 @@ export function initHabits() {
     if (!isInitialized) {
         subscribeUserChange(() => {
             resetHabitsToCurrent();
+        });
+        subscribeDataSync(() => {
+            loadSleepData();
+            updateDateDisplay();
+            renderActiveSubView();
         });
         isInitialized = true;
     }

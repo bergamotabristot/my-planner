@@ -11,7 +11,7 @@ import {
     CATEGORIES, 
     clearCompletedToDosForDate 
 } from '../database/tasks.js';
-import { subscribeUserChange } from '../database/database.js';
+import { subscribeUserChange, subscribeDataSync } from '../database/database.js';
 import { openGlobalMenu } from '../settings/settings.js';
 
 let currentView = 'day'; // 'day' | 'week' | 'month'
@@ -38,6 +38,9 @@ export function initSchedule() {
 
     if (!isInitialized) {
         subscribeUserChange(() => {
+            updateView();
+        });
+        subscribeDataSync(() => {
             updateView();
         });
         isInitialized = true;

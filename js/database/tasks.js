@@ -1,8 +1,15 @@
 // js/database/tasks.js
 // Storage and logic for user-scoped Schedule events, recurrence, and to-do items
 
-import { getUserItem, setUserItem } from './database.js';
+import { getUserItem, setUserItem, getActiveUserId } from './database.js';
 import { formatDateKey, parseDateKey } from '../utils/dates.js';
+import {
+    SAMPLE_TS,
+    recordEventSave,
+    recordEventDelete,
+    recordToDoSave,
+    recordToDoDelete
+} from './syncMeta.js';
 
 export { formatDateKey, parseDateKey };
 
@@ -122,6 +129,7 @@ export function getAllEvents() {
         // Only load sample data for the default user profile
         const initial = (getActiveUserId() === 'user_default') ? getInitialSampleEvents() : [];
         setUserItem(EVENTS_COLLECTION, initial);
+        initial.forEach(evt => recordEventSave(evt.id, null, SAMPLE_TS));
         return initial;
     }
     return data;
@@ -196,6 +204,7 @@ export function saveEvent(eventData) {
         all.push(eventData);
     }
     saveAllEvents(all);
+    recordEventSave(eventData.id);
     return eventData;
 }
 
@@ -203,6 +212,7 @@ export function deleteEvent(id) {
     let all = getAllEvents();
     all = all.filter(e => e.id !== id);
     saveAllEvents(all);
+    recordEventDelete(id);
 }
 
 // ----------------- TO-DO ITEMS -----------------
@@ -212,6 +222,7 @@ export function getAllToDos() {
     if (!data || !Array.isArray(data)) {
         const initial = (getActiveUserId() === 'user_default') ? getInitialSampleTodos() : [];
         setUserItem(TODOS_COLLECTION, initial);
+        initial.forEach(todo => recordToDoSave(todo.id, null, SAMPLE_TS));
         return initial;
     }
     return data;
@@ -241,6 +252,7 @@ export function saveToDo(todoData) {
         all.push(todoData);
     }
     saveAllToDos(all);
+    recordToDoSave(todoData.id);
     return todoData;
 }
 
@@ -248,6 +260,7 @@ export function deleteToDo(id) {
     let all = getAllToDos();
     all = all.filter(t => t.id !== id);
     saveAllToDos(all);
+    recordToDoDelete(id);
 }
 
 export function toggleToDoComplete(id) {
@@ -256,6 +269,7 @@ export function toggleToDoComplete(id) {
     if (todo) {
         todo.completed = !todo.completed;
         saveAllToDos(all);
+        recordToDoSave(todo.id);
     }
     return todo;
 }
@@ -263,6 +277,9 @@ export function toggleToDoComplete(id) {
 export function clearCompletedToDosForDate(date) {
     const dateStr = formatDateKey(date);
     let all = getAllToDos();
+    const removed = all.filter(t => t.date === dateStr && t.completed);
     all = all.filter(t => !(t.date === dateStr && t.completed));
     saveAllToDos(all);
+    const now = Date.now();
+    removed.forEach(t => recordToDoDelete(t.id, null, now));
 }

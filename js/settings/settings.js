@@ -10,8 +10,18 @@ import {
     deleteUser, 
     exportAllDataForActiveUser, 
     importDataForActiveUser, 
-    subscribeUserChange 
+    subscribeUserChange,
+    subscribeDataSync
 } from '../database/database.js';
+import { recordFirstDayPreferenceChange } from '../database/syncMeta.js';
+import {
+    getSyncStatus,
+    subscribeSyncStatus,
+    connectGitHubSync,
+    disconnectGitHubSync,
+    setAutoSyncEnabled,
+    syncNow
+} from '../database/sync.js';
 
 const THEME_STORAGE_KEY = 'myplanner_app_theme';
 const FIRST_DAY_KEY = 'myplanner_first_day_of_week';
@@ -19,7 +29,46 @@ const FIRST_DAY_KEY = 'myplanner_first_day_of_week';
 const AVATAR_OPTIONS = ['👤', '💼', '🎓', '🌿', '🎯', '✨', '🚀', '💡', '🏠', '🎨'];
 const COLOR_OPTIONS = ['#00a8ff', '#ff9f43', '#2ed573', '#a55eea', '#ff6b81', '#feca57', '#54a0ff'];
 
-let currentSettingsScreen = 'menu'; // 'menu' | 'settings' | 'account' | 'help'
+let currentSettingsScreen = 'menu'; // 'menu' | 'settings' | 'account' | 'sync' | 'help'
+
+function escapeHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function formatSyncTime(ts) {
+    if (!ts) return 'Never';
+    const diffSec = Math.floor((Date.now() - ts) / 1000);
+    if (diffSec < 10) return 'Just now';
+    if (diffSec < 60) return `${diffSec}s ago`;
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin}m ago`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr}h ago`;
+    return new Date(ts).toLocaleDateString();
+}
+
+function getSyncBadgeMeta(status) {
+    if (!status.configured) {
+        return { label: 'Off', tone: 'muted' };
+    }
+    if (status.state === 'syncing') {
+        return { label: 'Syncing...', tone: 'blue' };
+    }
+    if (status.state === 'offline' || !status.online) {
+        return { label: status.hasPendingChanges ? 'Pending' : 'Offline', tone: 'amber' };
+    }
+    if (status.state === 'error') {
+        return { label: 'Error', tone: 'red' };
+    }
+    if (status.hasPendingChanges) {
+        return { label: 'Pending', tone: 'amber' };
+    }
+    return { label: 'Synced', tone: 'green' };
+}
 
 // Initialize theme immediately
 export function initTheme() {
@@ -52,7 +101,6 @@ export function initSettings() {
     }
 
     setupSettingsModalStructure();
-    createSettingsButton();
     updateHeaderUserBadge();
 
     subscribeUserChange(() => {
@@ -60,6 +108,26 @@ export function initSettings() {
 
         if (currentSettingsScreen === 'account') {
             renderAccountScreen();
+        } else if (currentSettingsScreen === 'settings') {
+            renderCurrentScreen();
+        }
+    });
+
+    subscribeDataSync(() => {
+        const modal = document.getElementById('globalSettingsModal');
+        if (modal && modal.style.display !== 'none') {
+            if (currentSettingsScreen === 'account' || currentSettingsScreen === 'settings') {
+                renderCurrentScreen();
+            }
+        }
+    });
+
+    subscribeSyncStatus(() => {
+        const modal = document.getElementById('globalSettingsModal');
+        if (modal && modal.style.display !== 'none') {
+            if (currentSettingsScreen === 'menu' || currentSettingsScreen === 'sync') {
+                renderCurrentScreen();
+            }
         }
     });
 }
@@ -131,13 +199,18 @@ function renderCurrentScreen() {
         renderSettingsScreen(container);
     } else if (currentSettingsScreen === 'account') {
         renderAccountScreen(container);
+    } else if (currentSettingsScreen === 'sync') {
+        renderSyncScreen(container);
     } else if (currentSettingsScreen === 'help') {
         renderHelpScreen(container);
     }
 }
 
-// ----------------- 1. MAIN MENU (Settings / Account / Help) -----------------
+// ----------------- 1. MAIN MENU (Settings / Account / Cloud Sync / Help) -----------------
 function renderMainMenu(container) {
+    const syncStatus = getSyncStatus();
+    const badge = getSyncBadgeMeta(syncStatus);
+
     container.innerHTML = `
         <div class="settings-modal-header" style="justify-content: flex-end; border-bottom: none; padding-bottom: 0;">
             <button id="closeGlobalMenuBtn" class="settings-close-btn">&times;</button>
@@ -150,6 +223,13 @@ function renderMainMenu(container) {
             <button type="button" class="menu-flow-item" id="menuOptAccount">
                 <span class="menu-item-text">Account</span>
                 <span class="menu-item-arrow">›</span>
+            </button>
+            <button type="button" class="menu-flow-item" id="menuOptSync">
+                <span class="menu-item-text">Cloud Sync</span>
+                <span class="menu-item-right">
+                    <span class="sync-status-pill tone-${badge.tone}">${badge.label}</span>
+                    <span class="menu-item-arrow">›</span>
+                </span>
             </button>
             <button type="button" class="menu-flow-item" id="menuOptHelp">
                 <span class="menu-item-text">Help</span>
@@ -169,6 +249,11 @@ function renderMainMenu(container) {
 
     container.querySelector('#menuOptAccount').onclick = () => {
         currentSettingsScreen = 'account';
+        renderCurrentScreen();
+    };
+
+    container.querySelector('#menuOptSync').onclick = () => {
+        currentSettingsScreen = 'sync';
         renderCurrentScreen();
     };
 
@@ -262,6 +347,7 @@ function renderSettingsScreen(container) {
             const current = localStorage.getItem(FIRST_DAY_KEY) || 'monday';
             const next = current === 'monday' ? 'sunday' : 'monday';
             localStorage.setItem(FIRST_DAY_KEY, next);
+            recordFirstDayPreferenceChange();
             renderSettingsScreen(container);
         };
     }
@@ -483,7 +569,257 @@ function renderAccountScreen(container) {
     }
 }
 
-// ----------------- 4. HELP SUBMENU -----------------
+// ----------------- 4. CLOUD SYNC SUBMENU (GitHub Gist Multi-Device Sync) -----------------
+function renderSyncScreen(container) {
+    if (!container) container = document.getElementById('settingsModalContent');
+    if (!container) return;
+
+    const status = getSyncStatus();
+    const badge = getSyncBadgeMeta(status);
+
+    if (!status.configured) {
+        container.innerHTML = `
+            <div class="settings-sub-header">
+                <button id="backToMenuBtn" class="settings-back-btn" title="Back">←</button>
+                <h3>Cloud Sync</h3>
+                <button id="closeSyncSubBtn" class="settings-close-btn">&times;</button>
+            </div>
+
+            <div class="settings-modal-body">
+                <div class="sync-intro-card">
+                    <div class="sync-intro-title">Sync Across All Devices</div>
+                    <p class="sync-intro-desc">
+                        Store your journal, schedule, habits, sleep, and profiles in a <strong>private GitHub Gist</strong> on your own account. No external server needed.
+                    </p>
+                </div>
+
+                <div class="sync-steps-card">
+                    <div class="sync-step-row">
+                        <span class="sync-step-num">1</span>
+                        <div class="sync-step-text">
+                            Create a GitHub token with <strong>gist</strong> permission:
+                            <a href="https://github.com/settings/tokens/new?scopes=gist&description=My%20Day%20Planner%20Sync"
+                               target="_blank" rel="noopener noreferrer" class="sync-token-link">
+                                Create Classic Token ↗
+                            </a>
+                            <span class="sync-step-hint">(or Fine-grained token with Account → Gists: Read &amp; write)</span>
+                        </div>
+                    </div>
+                    <div class="sync-step-row">
+                        <span class="sync-step-num">2</span>
+                        <div class="sync-step-text">Paste the same token on each device you want to sync.</div>
+                    </div>
+                </div>
+
+                <div class="sync-form-group">
+                    <label class="picker-label" for="githubTokenInput">GitHub Personal Access Token</label>
+                    <input type="password" id="githubTokenInput" class="profile-input" placeholder="ghp_... or github_pat_..." autocomplete="off" />
+                </div>
+
+                <details class="sync-advanced-details">
+                    <summary>Advanced: Specify Gist ID (optional)</summary>
+                    <div class="sync-advanced-body">
+                        <input type="text" id="githubGistIdInput" class="profile-input" placeholder="Leave blank to auto-detect or create" autocomplete="off" />
+                    </div>
+                </details>
+
+                <button type="button" id="connectSyncBtn" class="btn-primary sync-full-btn">Connect &amp; Sync</button>
+                <div id="syncActionStatus" class="import-status-msg" style="display: none;"></div>
+            </div>
+        `;
+
+        container.querySelector('#backToMenuBtn').onclick = () => {
+            currentSettingsScreen = 'menu';
+            renderCurrentScreen();
+        };
+
+        container.querySelector('#closeSyncSubBtn').onclick = () => {
+            document.getElementById('globalSettingsModal').style.display = 'none';
+        };
+
+        const connectBtn = container.querySelector('#connectSyncBtn');
+        const tokenInput = container.querySelector('#githubTokenInput');
+        const gistInput = container.querySelector('#githubGistIdInput');
+        const actionStatus = container.querySelector('#syncActionStatus');
+
+        connectBtn.onclick = async () => {
+            const token = tokenInput.value.trim();
+            const gistId = gistInput ? gistInput.value.trim() : '';
+            if (!token) {
+                actionStatus.style.display = 'block';
+                actionStatus.style.color = '#ff4757';
+                actionStatus.textContent = 'Please paste your GitHub token first.';
+                return;
+            }
+
+            connectBtn.disabled = true;
+            connectBtn.textContent = 'Connecting...';
+            actionStatus.style.display = 'none';
+
+            try {
+                await connectGitHubSync(token, gistId);
+                renderSyncScreen(container);
+            } catch (err) {
+                connectBtn.disabled = false;
+                connectBtn.textContent = 'Connect & Sync';
+                actionStatus.style.display = 'block';
+                actionStatus.style.color = '#ff4757';
+                actionStatus.textContent = err.message || 'Failed to connect to GitHub.';
+            }
+        };
+        return;
+    }
+
+    const lastSyncText = formatSyncTime(status.lastSyncAt);
+    const shortGistId = status.gistId.length > 14
+        ? `${status.gistId.slice(0, 8)}...${status.gistId.slice(-6)}`
+        : status.gistId;
+
+    container.innerHTML = `
+        <div class="settings-sub-header">
+            <button id="backToMenuBtn" class="settings-back-btn" title="Back">←</button>
+            <h3>Cloud Sync</h3>
+            <button id="closeSyncSubBtn" class="settings-close-btn">&times;</button>
+        </div>
+
+        <div class="settings-modal-body">
+            <div class="active-profile-card sync-connected-card">
+                <div class="sync-status-dot tone-${badge.tone}"></div>
+                <div class="profile-info" style="flex: 1;">
+                    <div class="profile-title">@${escapeHtml(status.username || 'github')}</div>
+                    <div class="profile-subtitle">
+                        ${escapeHtml(badge.label)} · Last sync: ${escapeHtml(lastSyncText)}
+                    </div>
+                </div>
+                <span class="sync-status-pill tone-${badge.tone}">${escapeHtml(badge.label)}</span>
+            </div>
+
+            ${status.error ? `<div class="sync-error-banner">${escapeHtml(status.error)}</div>` : ''}
+
+            <div class="settings-pref-row">
+                <div class="pref-label-group">
+                    <span class="pref-title">Auto-Sync</span>
+                    <span class="pref-desc">Sync automatically when editing or opening</span>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" id="autoSyncCheckbox" ${status.autoSync ? 'checked' : ''} />
+                    <span class="slider round"></span>
+                </label>
+            </div>
+
+            <div class="settings-pref-row">
+                <div class="pref-label-group">
+                    <span class="pref-title">Private Gist</span>
+                    <span class="pref-desc sync-mono">${escapeHtml(shortGistId)}</span>
+                </div>
+                <button type="button" id="copyGistIdBtn" class="btn-secondary" style="padding: 6px 12px; font-size: 0.82rem;">Copy ID</button>
+            </div>
+
+            <button type="button" id="syncNowBtn" class="btn-primary sync-full-btn" ${status.state === 'syncing' ? 'disabled' : ''}>
+                ${status.state === 'syncing' ? 'Syncing...' : 'Sync Now'}
+            </button>
+
+            <div id="syncActionStatus" class="import-status-msg" style="display: none;"></div>
+
+            <details class="sync-advanced-details">
+                <summary>Advanced Options</summary>
+                <div class="sync-advanced-body">
+                    <div class="backup-actions-row">
+                        <button type="button" id="forcePushSyncBtn" class="btn-backup">Push Local → Cloud</button>
+                        <button type="button" id="forcePullSyncBtn" class="btn-backup">Pull Cloud → Local</button>
+                    </div>
+                    <button type="button" id="disconnectSyncBtn" class="btn-danger-outline">Disconnect GitHub Sync</button>
+                </div>
+            </details>
+        </div>
+    `;
+
+    container.querySelector('#backToMenuBtn').onclick = () => {
+        currentSettingsScreen = 'menu';
+        renderCurrentScreen();
+    };
+
+    container.querySelector('#closeSyncSubBtn').onclick = () => {
+        document.getElementById('globalSettingsModal').style.display = 'none';
+    };
+
+    const actionStatus = container.querySelector('#syncActionStatus');
+    const showStatus = (msg, ok = true) => {
+        if (!actionStatus) return;
+        actionStatus.style.display = 'block';
+        actionStatus.style.color = ok ? '#2ed573' : '#ff4757';
+        actionStatus.textContent = msg;
+    };
+
+    const autoSyncCheckbox = container.querySelector('#autoSyncCheckbox');
+    if (autoSyncCheckbox) {
+        autoSyncCheckbox.onchange = () => {
+            setAutoSyncEnabled(autoSyncCheckbox.checked);
+        };
+    }
+
+    const copyBtn = container.querySelector('#copyGistIdBtn');
+    if (copyBtn) {
+        copyBtn.onclick = async () => {
+            try {
+                await navigator.clipboard.writeText(status.gistId);
+                copyBtn.textContent = 'Copied!';
+                setTimeout(() => { copyBtn.textContent = 'Copy ID'; }, 1500);
+            } catch {
+                showStatus(`Gist ID: ${status.gistId}`, true);
+            }
+        };
+    }
+
+    const syncNowBtn = container.querySelector('#syncNowBtn');
+    if (syncNowBtn) {
+        syncNowBtn.onclick = async () => {
+            const res = await syncNow({ bypassEtag: true });
+            if (res.synced) {
+                showStatus(res.pulled || res.pushed ? '✓ Synced successfully!' : '✓ Already up to date.', true);
+            } else if (res.error) {
+                showStatus(`✕ ${res.error}`, false);
+            }
+        };
+    }
+
+    const pushBtn = container.querySelector('#forcePushSyncBtn');
+    if (pushBtn) {
+        pushBtn.onclick = async () => {
+            if (!confirm('Overwrite cloud Gist data with this device’s local data?')) return;
+            const res = await syncNow({ forceDirection: 'push' });
+            if (res.synced) {
+                showStatus('✓ Local data pushed to GitHub.', true);
+            } else {
+                showStatus(`✕ ${res.error || 'Push failed'}`, false);
+            }
+        };
+    }
+
+    const pullBtn = container.querySelector('#forcePullSyncBtn');
+    if (pullBtn) {
+        pullBtn.onclick = async () => {
+            if (!confirm('Replace this device’s local data with the cloud Gist data?')) return;
+            const res = await syncNow({ forceDirection: 'pull' });
+            if (res.synced) {
+                showStatus('✓ Cloud data restored to this device.', true);
+            } else {
+                showStatus(`✕ ${res.error || 'Pull failed'}`, false);
+            }
+        };
+    }
+
+    const disconnectBtn = container.querySelector('#disconnectSyncBtn');
+    if (disconnectBtn) {
+        disconnectBtn.onclick = () => {
+            if (!confirm('Disconnect GitHub Sync on this device? Your local data and cloud Gist will not be deleted.')) return;
+            disconnectGitHubSync();
+            renderSyncScreen(container);
+        };
+    }
+}
+
+// ----------------- 5. HELP SUBMENU -----------------
 function renderHelpScreen(container) {
     container.innerHTML = `
         <div class="settings-sub-header">

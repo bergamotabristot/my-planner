@@ -1,4 +1,5 @@
 import { runLegacyDataMigration } from './database/database.js';
+import { initSync } from './database/sync.js';
 import { initJournal, scrollToToday } from './journal/journal.js';
 import { initHabits, resetHabitsToCurrent } from './habits/habits.js';
 import { initSchedule, resetScheduleToCurrent } from './schedule/schedule.js';
@@ -47,6 +48,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initHabits();
     initSchedule();
     initSettings();
+    initSync();
 
     // 4. Register Service Worker for offline PWA
     if ('serviceWorker' in navigator) {

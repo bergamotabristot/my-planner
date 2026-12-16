@@ -565,3 +565,199 @@ input:checked + .slider:before {
     color: var(--text-muted, #888888);
     line-height: 1.4;
 }
+
+/* 7. Cloud Sync UI */
+.menu-item-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.sync-status-pill {
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-muted, #888888);
+}
+
+.sync-status-pill.tone-green {
+    background: rgba(46, 213, 115, 0.16);
+    color: #2ed573;
+}
+
+.sync-status-pill.tone-blue {
+    background: rgba(0, 168, 255, 0.18);
+    color: #00a8ff;
+}
+
+.sync-status-pill.tone-amber {
+    background: rgba(255, 159, 67, 0.18);
+    color: #ff9f43;
+}
+
+.sync-status-pill.tone-red {
+    background: rgba(255, 71, 87, 0.18);
+    color: #ff4757;
+}
+
+.sync-status-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: #888888;
+}
+
+.sync-status-dot.tone-green { background: #2ed573; box-shadow: 0 0 8px rgba(46, 213, 115, 0.6); }
+.sync-status-dot.tone-blue { background: #00a8ff; box-shadow: 0 0 8px rgba(0, 168, 255, 0.6); }
+.sync-status-dot.tone-amber { background: #ff9f43; box-shadow: 0 0 8px rgba(255, 159, 67, 0.6); }
+.sync-status-dot.tone-red { background: #ff4757; box-shadow: 0 0 8px rgba(255, 71, 87, 0.6); }
+
+.sync-intro-card,
+.sync-steps-card {
+    background: var(--surface-card, #202020);
+    border: 1px solid var(--border-color, #333333);
+    border-radius: 12px;
+    padding: 12px 14px;
+}
+
+.sync-intro-title {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+
+.sync-intro-desc {
+    margin: 0;
+    font-size: 0.82rem;
+    color: var(--text-muted, #888888);
+    line-height: 1.4;
+}
+
+.sync-steps-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.sync-step-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.sync-step-num {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: rgba(0, 168, 255, 0.18);
+    color: var(--accent-blue, #00a8ff);
+    font-size: 0.75rem;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+}
+
+.sync-step-text {
+    font-size: 0.82rem;
+    line-height: 1.4;
+    color: var(--text-color, #ffffff);
+}
+
+.sync-step-hint {
+    display: block;
+    font-size: 0.74rem;
+    color: var(--text-muted, #888888);
+    margin-top: 2px;
+}
+
+.sync-token-link {
+    display: inline-block;
+    margin-top: 4px;
+    color: var(--accent-blue, #00a8ff);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.sync-token-link:hover {
+    text-decoration: underline;
+}
+
+.sync-form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.sync-form-group .profile-input,
+.sync-advanced-body .profile-input {
+    box-sizing: border-box;
+}
+
+.sync-full-btn {
+    width: 100%;
+    padding: 11px 16px;
+}
+
+.sync-full-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.sync-mono {
+    font-family: monospace;
+    letter-spacing: 0.3px;
+}
+
+.sync-error-banner {
+    background: rgba(255, 71, 87, 0.12);
+    border: 1px solid rgba(255, 71, 87, 0.4);
+    color: #ff6b81;
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 0.82rem;
+    line-height: 1.35;
+}
+
+.sync-advanced-details {
+    background: var(--surface-card, #202020);
+    border: 1px solid var(--border-color, #333333);
+    border-radius: 12px;
+    padding: 10px 12px;
+}
+
+.sync-advanced-details summary {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text-muted, #888888);
+    cursor: pointer;
+    user-select: none;
+}
+
+.sync-advanced-body {
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.btn-danger-outline {
+    width: 100%;
+    background: transparent;
+    border: 1px solid rgba(255, 71, 87, 0.5);
+    color: #ff4757;
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.btn-danger-outline:hover {
+    background: rgba(255, 71, 87, 0.12);
+}

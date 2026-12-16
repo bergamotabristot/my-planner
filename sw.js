@@ -1,5 +1,5 @@
 // sw.js - Service Worker for offline PWA functionality
-const CACHE_NAME = 'my-day-pwa-v2';
+const CACHE_NAME = 'my-day-pwa-v3';
 
 const STATIC_ASSETS = [
     './',
@@ -14,6 +14,8 @@ const STATIC_ASSETS = [
     './css/settings.css',
     './js/app.js',
     './js/database/database.js',
+    './js/database/syncMeta.js',
+    './js/database/sync.js',
     './js/database/journal.js',
     './js/database/habits.js',
     './js/database/tasks.js',
@@ -54,7 +56,14 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-    // Stale-While-Revalidate caching strategy
+    const requestUrl = new URL(event.request.url);
+
+    // Never intercept cross-origin requests (e.g. GitHub API) or non-GET methods
+    if (event.request.method !== 'GET' || requestUrl.origin !== self.location.origin) {
+        return;
+    }
+
+    // Stale-While-Revalidate caching strategy for local static assets
     event.respondWith(
         caches.match(event.request).then((cachedResponse) => {
             const fetchPromise = fetch(event.request).then((networkResponse) => {

@@ -1,6 +1,16 @@
 // js/database/database.js
 // Core Database Manager: Multi-user profiles, scoped storage, legacy data migration, and event subscriptions
 
+import {
+    SAMPLE_TS,
+    recordUserUpsert,
+    recordUserDelete,
+    deleteUserSyncMeta,
+    ensureUserSyncMeta,
+    saveUserSyncMeta,
+    notifyLocalMutation
+} from './syncMeta.js';
+
 const USERS_KEY = 'myplanner_users_list';
 const ACTIVE_USER_KEY = 'myplanner_active_user_id';
 const MIGRATION_DONE_KEY = 'myplanner_legacy_migration_completed_v1';
@@ -15,6 +25,7 @@ const DEFAULT_USER = {
 };
 
 const userChangeListeners = new Set();
+const dataSyncListeners = new Set();
 
 // ----------------- USER MANAGEMENT -----------------
 
@@ -37,6 +48,7 @@ export function getUsers() {
         setUserItem('habits_data', [], DEFAULT_USER.id);
         setUserItem('sleep_data', {}, DEFAULT_USER.id);
         setUserItem('journal_entries', {}, DEFAULT_USER.id);
+        recordUserUpsert(DEFAULT_USER.id, SAMPLE_TS);
 
         return initial;
     }
@@ -146,6 +158,8 @@ export function createUser({ name, avatar, color }) {
     setUserItem('sleep_data', {}, newUserId);
     setUserItem('journal_entries', {}, newUserId);
 
+    recordUserUpsert(newUserId, Date.now());
+
     return newUser;
 }
 export function updateUser(userId, data) {
@@ -154,6 +168,7 @@ export function updateUser(userId, data) {
     if (idx >= 0) {
         users[idx] = { ...users[idx], ...data };
         saveUsers(users);
+        recordUserUpsert(userId, Date.now());
         if (userId === getActiveUserId()) {
             notifyUserChange(users[idx]);
         }
@@ -176,6 +191,8 @@ export function deleteUser(userId) {
         }
     }
     keysToRemove.forEach(k => localStorage.removeItem(k));
+    deleteUserSyncMeta(userId);
+    recordUserDelete(userId, Date.now());
 
     users = users.filter(u => u.id !== userId);
     saveUsers(users);
@@ -220,7 +237,22 @@ export function subscribeUserChange(listener) {
     return () => userChangeListeners.delete(listener);
 }
 
-function notifyUserChange(user) {
+export function subscribeDataSync(listener) {
+    dataSyncListeners.add(listener);
+    return () => dataSyncListeners.delete(listener);
+}
+
+export function notifyDataSync() {
+    dataSyncListeners.forEach(listener => {
+        try {
+            listener(getActiveUser());
+        } catch (err) {
+            console.error('Error in data sync listener:', err);
+        }
+    });
+}
+
+export function notifyUserChange(user) {
     userChangeListeners.forEach(listener => {
         try {
             listener(user);
@@ -321,13 +353,67 @@ export function importDataForActiveUser(jsonString) {
     try {
         const data = JSON.parse(jsonString);
         const uid = getActiveUserId();
+        const now = Date.now();
+        const meta = ensureUserSyncMeta(uid);
 
-        if (data.journal) setUserItem('journal_entries', data.journal, uid);
-        if (data.habits) setUserItem('habits_data', data.habits, uid);
-        if (data.sleep) setUserItem('sleep_data', data.sleep, uid);
-        if (data.events) setUserItem('schedule_events', data.events, uid);
-        if (data.todos) setUserItem('schedule_todos', data.todos, uid);
+        if (data.journal) {
+            setUserItem('journal_entries', data.journal, uid);
+            Object.keys(data.journal).forEach(k => {
+                meta.journalUpdatedAt[k] = now;
+            });
+        }
+        if (data.habits) {
+            setUserItem('habits_data', data.habits, uid);
+            meta.habitsInitialized = true;
+            if (Array.isArray(data.habits)) {
+                data.habits.forEach(h => {
+                    if (!h?.id) return;
+                    meta.habitsMetaUpdatedAt[h.id] = now;
+                    delete meta.deletedHabits[h.id];
+                    if (h.monthData) {
+                        meta.habitDaysUpdatedAt[h.id] = meta.habitDaysUpdatedAt[h.id] || {};
+                        Object.keys(h.monthData).forEach(mk => {
+                            meta.habitDaysUpdatedAt[h.id][mk] = meta.habitDaysUpdatedAt[h.id][mk] || {};
+                            Object.keys(h.monthData[mk] || {}).forEach(day => {
+                                meta.habitDaysUpdatedAt[h.id][mk][day] = now;
+                            });
+                        });
+                    }
+                });
+            }
+        }
+        if (data.sleep) {
+            setUserItem('sleep_data', data.sleep, uid);
+            Object.keys(data.sleep).forEach(wk => {
+                meta.sleepDayUpdatedAt[wk] = [now, now, now, now, now, now, now];
+            });
+        }
+        if (data.events) {
+            setUserItem('schedule_events', data.events, uid);
+            if (Array.isArray(data.events)) {
+                data.events.forEach(evt => {
+                    if (evt?.id) {
+                        meta.eventsUpdatedAt[evt.id] = now;
+                        delete meta.deletedEvents[evt.id];
+                    }
+                });
+            }
+        }
+        if (data.todos) {
+            setUserItem('schedule_todos', data.todos, uid);
+            if (Array.isArray(data.todos)) {
+                data.todos.forEach(todo => {
+                    if (todo?.id) {
+                        meta.todosUpdatedAt[todo.id] = now;
+                        delete meta.deletedTodos[todo.id];
+                    }
+                });
+            }
+        }
 
+        meta.dirty = true;
+        saveUserSyncMeta(meta, uid);
+        notifyLocalMutation();
         notifyUserChange(getActiveUser());
         return { success: true };
     } catch (err) {
